@@ -8,9 +8,10 @@
     "en": "Today, overall and per-folder completion progress and trends from your tasks"
   },
   "author": {
-    "name": "Senior Developer"
+    "name": "cxynszs1920",
+    "url": "https://github.com/cxynszs1920"
   },
-  "version": "1.9.1",
+  "version": "1.9.2",
   "api": "1.0",
   "categories": [
     "stats"
