@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <main>
+      <section>
+        <h2 id="display-title"></h2>
+        <p id="display-desc" class="desc"></p>
+        <nt-row>
+          <span id="completed-label"></span>
+          <nt-switch id="completed" slot="end"></nt-switch>
+        </nt-row>
+        <p id="completed-hint" class="desc small"></p>
+        <nt-row>
+          <span id="folders-label"></span>
+          <nt-switch id="folders" slot="end"></nt-switch>
+        </nt-row>
+        <nt-row>
+          <span id="trend-label"></span>
+          <nt-switch id="trend" slot="end"></nt-switch>
+        </nt-row>
+        <nt-row>
+          <span id="days-label"></span>
+          <nt-select id="days" slot="end"></nt-select>
+        </nt-row>
+      </section>
+
+      <section id="about-section">
+        <h2 id="about-title"></h2>
+        <p id="about" class="desc"></p>
+      </section>
+    </main>
+    <script type="module" src="./src/settings.ts"></script>
+  </body>
+</html>

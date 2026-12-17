@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <main>
+      <!-- 添加进度事件 -->
+      <section class="card">
+        <div class="section-head">
+          <span id="manual-title"></span>
+          <span id="manual-count" class="section-value"></span>
+        </div>
+
+        <!-- 本体 quick-add 同构：单行药丸 = 输入区 + 一排圆形图标按钮 + 发送圆钮 -->
+        <div class="quick-add" id="composer">
+          <div class="qa-field">
+            <button id="m-icon" class="qa-icon icon-trigger" type="button" aria-label="选择图标"></button>
+            <input id="m-name" class="qa-title" type="text" maxlength="40" enterkeyhint="done" />
+          </div>
+          <div class="qa-side">
+            <div class="qa-btns">
+              <label class="qa-btn num" title="增量">
+                <svg class="qa-plus" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+                     fill="none" stroke="currentColor" stroke-width="2.4"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 5v14" /><path d="M5 12h14" />
+                </svg>
+                <input id="m-done" class="qa-num" type="text" inputmode="numeric" aria-label="增量" />
+              </label>
+              <label class="qa-btn num" title="总量">
+                <nt-icon name="target" size="16"></nt-icon>
+                <input id="m-total" class="qa-num" type="text" inputmode="numeric" aria-label="总量" />
+              </label>
+            </div>
+            <div class="qa-btns">
+              <button id="m-add" class="qa-btn icon send" type="button" disabled aria-label="add">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+                     fill="none" stroke="currentColor" stroke-width="2.2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 19V5" /><path d="m5 12 7-7 7 7" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 事项列表：独立于输入框，放在输入框下方 -->
+      <section class="card" id="manual-card">
+        <div id="manual-list" class="item-list"></div>
+      </section>
+
+      <!-- 各文件夹进度 -->
+      <section id="folders-card" class="card">
+        <div class="section-head">
+          <h2 id="folders-title" class="section-title"></h2>
+          <button id="folder-settings" class="qa-btn folder" type="button" aria-label="folder settings">
+            <nt-icon name="folder" size="16"></nt-icon>
+            <span id="folder-settings-label"></span>
+          </button>
+        </div>
+        <div id="folders" class="folder-grid"></div>
+      </section>
+
+      <!-- 近 N 天趋势 -->
+      <section id="trend-card" class="card">
+        <h2 class="section-head">
+          <span id="trend-label"></span>
+          <span id="trend-total" class="section-value"></span>
+        </h2>
+        <div id="trend" class="trend"></div>
+      </section>
+    </main>
+
+    <!-- 文件夹显示设置：页面内联弹窗（不依赖 nt.ui.dialog，兼容旧版客户端） -->
+    <div id="folder-modal" class="dlg-mask" hidden>
+      <div class="dlg-panel" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+        <header class="dlg-bar">
+          <h2 id="dlg-title"></h2>
+          <button id="dlg-close" class="dlg-close" type="button" aria-label="关闭">关闭</button>
+        </header>
+        <div class="dlg-body">
+          <p id="modal-hint" class="note"></p>
+          <div id="modal-list" class="rows"></div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

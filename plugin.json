@@ -1,0 +1,38 @@
+{
+  "name": {
+    "zh": "进度条",
+    "en": "Progress"
+  },
+  "description": {
+    "zh": "从已有事项计算今日、全部、各文件夹的完成进度与趋势",
+    "en": "Today, overall and per-folder completion progress and trends from your tasks"
+  },
+  "author": {
+    "name": "Senior Developer"
+  },
+  "version": "1.9.1",
+  "api": "1.0",
+  "categories": [
+    "stats"
+  ],
+  "icon": "icon.svg",
+  "screens": [
+    "phone",
+    "computer"
+  ],
+  "permissions": [
+    "read"
+  ],
+  "pages": [
+    {
+      "id": "progress",
+      "title": {
+        "zh": "进度条",
+        "en": "Progress"
+      },
+      "icon": "icon.svg",
+      "file": "index.html"
+    }
+  ],
+  "settings": "settings.html"
+}
