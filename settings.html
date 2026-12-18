@@ -8,23 +8,31 @@
       <section>
         <h2 id="display-title"></h2>
         <p id="display-desc" class="desc"></p>
-        <nt-row>
+        <div class="setting-row">
           <span id="completed-label"></span>
-          <nt-switch id="completed" slot="end"></nt-switch>
-        </nt-row>
+          <nt-switch id="completed"></nt-switch>
+        </div>
         <p id="completed-hint" class="desc small"></p>
-        <nt-row>
+        <div class="setting-row">
           <span id="folders-label"></span>
-          <nt-switch id="folders" slot="end"></nt-switch>
-        </nt-row>
-        <nt-row>
+          <nt-switch id="folders"></nt-switch>
+        </div>
+        <div class="setting-row">
           <span id="trend-label"></span>
-          <nt-switch id="trend" slot="end"></nt-switch>
-        </nt-row>
-        <nt-row>
+          <nt-switch id="trend"></nt-switch>
+        </div>
+        <div class="setting-row">
           <span id="days-label"></span>
-          <nt-select id="days" slot="end"></nt-select>
-        </nt-row>
+          <div class="days-pills" id="days-pills">
+            <button type="button" class="day-pill" data-days="7"></button>
+            <button type="button" class="day-pill" data-days="14"></button>
+            <button type="button" class="day-pill" data-days="30"></button>
+            <label class="day-pill day-custom" id="day-custom-pill">
+              <input id="days-custom" type="text" inputmode="numeric" maxlength="2" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+              <span class="day-suffix"></span>
+            </label>
+          </div>
+        </div>
       </section>
 
       <section id="about-section">

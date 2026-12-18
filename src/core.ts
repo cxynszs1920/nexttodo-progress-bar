@@ -44,7 +44,13 @@ export async function loadSettings(): Promise<Settings> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return { ...DEFAULT_SETTINGS };
   const s = v as Partial<Settings> & Record<string, unknown>;
   return {
-    trendDays: typeof s.trendDays === "number" ? s.trendDays : DEFAULT_SETTINGS.trendDays,
+    trendDays:
+      typeof s.trendDays === "number" &&
+      Number.isInteger(s.trendDays) &&
+      s.trendDays >= 1 &&
+      s.trendDays <= 30
+        ? s.trendDays
+        : DEFAULT_SETTINGS.trendDays,
     showFolders: typeof s.showFolders === "boolean" ? s.showFolders : DEFAULT_SETTINGS.showFolders,
     showTrend: typeof s.showTrend === "boolean" ? s.showTrend : DEFAULT_SETTINGS.showTrend,
     showCompleted:
@@ -126,6 +132,19 @@ export async function saveManual(item: ManualItem): Promise<void> {
 
 export async function removeManual(id: string): Promise<void> {
   await nt.storage.remove(MANUAL_PREFIX + id);
+}
+
+/** 按给定 id 顺序重排事项：只改写 order 字段，逐项落盘。 */
+export async function reorderManual(ids: string[]): Promise<void> {
+  await Promise.all(
+    ids.map(async (id, index) => {
+      const key = MANUAL_PREFIX + id;
+      const v = await nt.storage.get(key);
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        await nt.storage.set(key, { ...(v as Record<string, string | number>), order: index });
+      }
+    })
+  );
 }
 
 /** 手动事项的百分比 */

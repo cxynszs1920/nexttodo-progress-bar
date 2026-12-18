@@ -5,13 +5,8 @@
   </head>
   <body>
     <main>
-      <!-- 添加进度事件 -->
-      <section class="card">
-        <div class="section-head">
-          <span id="manual-title"></span>
-          <span id="manual-count" class="section-value"></span>
-        </div>
-
+      <!-- 添加进度事件：顶部只保留新建药丸及其功能，无外部卡片背景 -->
+      <section class="card composer-card">
         <!-- 本体 quick-add 同构：单行药丸 = 输入区 + 一排圆形图标按钮 + 发送圆钮 -->
         <div class="quick-add" id="composer">
           <div class="qa-field">
@@ -46,8 +41,12 @@
         </div>
       </section>
 
-      <!-- 事项列表：独立于输入框，放在输入框下方 -->
+      <!-- 事项列表：计数置于顶部并用分隔线与事项隔开；无事项时整卡隐藏 -->
       <section class="card" id="manual-card">
+        <div class="section-head manual-list-head">
+          <span id="manual-title"></span>
+          <span id="manual-count" class="section-value"></span>
+        </div>
         <div id="manual-list" class="item-list"></div>
       </section>
 

@@ -73,6 +73,15 @@ main {
   -webkit-backdrop-filter: var(--nt-card-backdrop);
   backdrop-filter: var(--nt-card-backdrop);
 }
+/* 顶部新建药丸不需要外层卡片背景/描边/留白 */
+.composer-card {
+  background: none;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .section-head {
   display: flex;
   align-items: center;
@@ -83,16 +92,24 @@ main {
 }
 .section-title { margin: 0; font-size: 16px; font-weight: 600; }
 .section-value { font-size: 17px; font-weight: 700; color: var(--nt-primary); white-space: nowrap; }
+/* 事项列表标题与计数：置于列表卡顶部，用分隔线与事项隔开；拖动排序不会越过它 */
+.manual-list-head {
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--nt-outline-variant);
+}
 
 /* ---- 本体 quick-add 同构输入条：单行药丸 ---- */
 .quick-add {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px;
+  padding: 4px;
+  border: 1px solid var(--nt-outline-variant);
   border-radius: 25px;
   background: var(--nt-group);
   box-shadow: var(--nt-card-edge);
+  box-sizing: border-box;
 }
 .qa-field {
   flex: 1;
@@ -191,15 +208,54 @@ main {
   flex: none;
   color: var(--nt-text-variant);
 }
-.item-name { min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-name { min-width: 0; font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-value { flex: none; font-size: 13px; color: var(--nt-text-variant); font-variant-numeric: tabular-nums; }
-.item-value .pct.strong { font-weight: 700; color: var(--nt-text); }
+.item-value .pct.strong { font-weight: 400; color: var(--nt-text); }
 
 /* ---- 自定义事项：左（标题/进度条/增量记录） + 右（进度信息、增量输入 + 增加） + 删除 ---- */
 /* --inc-h 为增量框/增加框固定高度；--grp-h 为两框加间距的总高，供删除按钮对齐并固定 */
-.item.manual { flex-direction: row; align-items: stretch; gap: 8px; --act-w: 54px; --inc-h: 26px; --grp-h: 56px; }
+/* 整行只允许竖向系统滚动：横向左划全程交给插件，手机端不再局限于标题文字 */
+.item.manual { flex-direction: row; align-items: stretch; gap: 8px; --act-w: 54px; --inc-h: 26px; --grp-h: 56px; touch-action: pan-y; }
 .manual-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.manual-title { cursor: pointer; }
+.manual-title { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* 拖动中的原行：隐藏全部文字与控件，只保留高度占位和一条插入直线；
+   跟手药丸显示图标+标题，屏幕上不会出现多个同名事项 */
+.item.manual.dragging > * { opacity: 0; }
+.item.manual.dragging::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--nt-primary);
+  opacity: 0.75;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* 拖拽提示药丸：只含图标+标题，中心跟随指针 */
+.drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  box-sizing: border-box;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(60vw, 320px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--nt-surface, var(--nt-card));
+  border: 1px solid var(--nt-primary);
+  box-shadow: 0 8px 24px var(--nt-shadow, transparent);
+  opacity: 0.96;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.drag-ghost .item-name { font-size: 15px; }
+body.drag-sorting { user-select: none; cursor: grabbing; }
 .manual-side {
   flex: none;
   align-self: flex-start;
@@ -225,7 +281,9 @@ main {
 }
 /* 百分比字号与标题一致(16px)，与标题、A/B 三者底边对齐；A/B 保持 12px 原风格 */
 .manual-value { display: inline-flex; align-items: baseline; gap: 0; }
-.manual-value .pct.strong { font-weight: 700; color: var(--nt-text); font-size: 16px; line-height: 1; }
+/* 分隔点两侧等距：inline-flex 会吞掉文本节点尾空格，改用显式 margin 保证左右一致 */
+.manual-value .val-sep { margin: 0 .3em; }
+.manual-value .pct.strong { font-weight: 400; color: var(--nt-text); font-size: 16px; line-height: 1; }
 /* 输入区：增量输入框与增加按钮保持固定高度，不随侧栏拉伸 */
 .quick-inc { display: flex; flex-direction: column; gap: 4px; }
 .inc-input {
@@ -454,7 +512,8 @@ main {
 .del.pending {
   color: var(--nt-error);
   border-color: var(--nt-error);
-  box-shadow: 0 0 0 1px var(--nt-error);
+  /* 红色描边改为内描边，确保底部与右侧 1px 不被行裁切 */
+  box-shadow: inset 0 0 0 1px var(--nt-error);
   flex-direction: column;
   gap: 0;
   white-space: normal;
@@ -462,6 +521,19 @@ main {
 /* 首次点删除：确认在上/删除在下，两行居中，充当删除提示 */
 .del-word { display: block; line-height: 1.25; font-size: 12px; }
 .del.pending .del-word:first-child { font-weight: 700; }
+/* 左划过渡：确认按钮始终固定在行内右端（永不越出卡片），由负 margin-left 让左侧内容平滑让位；
+   滑动中 1:1 跟手无 transition，松手 settle / 退出 disarm 才启用 .settling 过渡 */
+.item.manual.swiping { overflow: visible; }
+.item.manual.swiping > .del.pending {
+  margin-left: calc(-1 * (var(--del-w, var(--act-w, 54px)) + 8px) * (1 - var(--swipe, 0)));
+  margin-right: 0;
+  transform: translateX(calc((var(--swipe, 0) - 1) * 6px));
+  opacity: var(--swipe, 0);
+  pointer-events: none; /* 未展开时与增量按钮重叠，避免误挡点击 */
+}
+.item.manual.swiping.settling > .del.pending {
+  transition: margin-left .18s ease, transform .18s ease, opacity .18s ease;
+}
 .empty-note { font-size: 13px; color: var(--nt-text-variant); padding: 4px 0; }
 
 /* ---- 标题编辑面板：标题输入框 + 图标网格，悬浮显示不与进度条冲突 ---- */
@@ -850,6 +922,8 @@ main {
 
 @media (max-width: 560px) {
   .card { padding: 16px 14px; }
+  /* 顶部新建框不套卡片留白，避免被上面的 .card 覆盖后多出外边距 */
+  .composer-card { padding: 0; }
   /* 手机端操作列：增量输入框/增加按钮加宽到 44px，删除按钮收窄到 28px，
      两者加间距(28+8+44=80)与原来(36+8+36=80)一致，进度条/记录空间不变 */
   .item.manual { --act-w: 44px; --del-w: 28px; --inc-h: 24px; --grp-h: 52px; }

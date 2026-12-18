@@ -11,7 +11,9 @@ import {
 const $ = <T extends HTMLElement = HTMLElement>(selector: string): T =>
   document.querySelector<T>(selector)!;
 
-const DAY_OPTIONS = [7, 14, 30];
+const PRESET_DAYS = [7, 14, 30] as const;
+const MIN_DAYS = 1;
+const MAX_DAYS = 30;
 
 let current: Settings = { ...DEFAULT_SETTINGS };
 let loaded = false;
@@ -43,15 +45,24 @@ function applyText() {
     "Progress: add custom items with a name, total and done count and get a percentage automatically. Folder progress follows the sidebar order and each folder's icon colour, computed from your existing tasks."
   );
 
-  const days = $<HTMLElement & { value: string }>("#days");
-  days.replaceChildren(
-    ...DAY_OPTIONS.map((n) => {
-      const opt = document.createElement("option");
-      opt.value = String(n);
-      opt.textContent = t(`近 ${n} 天`, `Last ${n} days`);
-      return opt;
-    })
-  );
+  for (const n of PRESET_DAYS) {
+    $<HTMLElement>(`.day-pill[data-days="${n}"]`).textContent = t(`${n} 天`, `${n}d`);
+  }
+  $<HTMLInputElement>("#days-custom").placeholder = t("1-30 天", "1-30d");
+  $<HTMLElement>("#day-custom-pill .day-suffix").textContent = t("天", "d");
+}
+
+/** 同步天数药丸选中态：7/14/30 命中预设，其余高亮自定义药丸并显示具体天数 */
+function paintDays() {
+  const v = current.trendDays;
+  const isPreset = (PRESET_DAYS as readonly number[]).includes(v);
+  for (const n of PRESET_DAYS) {
+    $<HTMLElement>(`.day-pill[data-days="${n}"]`).classList.toggle("on", v === n);
+  }
+  const customPill = $<HTMLElement>("#day-custom-pill");
+  customPill.classList.toggle("on", !isPreset);
+  customPill.classList.toggle("filled", !isPreset);
+  $<HTMLInputElement>("#days-custom").value = isPreset ? "" : String(v);
 }
 
 function syncControls() {
@@ -63,7 +74,7 @@ function syncControls() {
     const el = $<HTMLElement & { checked: boolean }>(selector);
     if (el.checked !== value) el.checked = value;
   }
-  $<HTMLElement & { value: string }>("#days").value = String(current.trendDays);
+  paintDays();
 }
 
 function bind(selector: string, key: "showCompleted" | "showFolders" | "showTrend") {
@@ -77,12 +88,51 @@ bind("#completed", "showCompleted");
 bind("#folders", "showFolders");
 bind("#trend", "showTrend");
 
-$<HTMLElement & { value: string }>("#days").addEventListener("change", (e) => {
-  const value = Number((e.currentTarget as HTMLElement & { value: string }).value);
-  persist({
-    ...current,
-    trendDays: DAY_OPTIONS.includes(value) ? value : DEFAULT_SETTINGS.trendDays,
+for (const n of PRESET_DAYS) {
+  $<HTMLElement>(`.day-pill[data-days="${n}"]`).addEventListener("click", () => {
+    persist({ ...current, trendDays: n });
+    paintDays();
   });
+}
+
+const customDaysInput = $<HTMLInputElement>("#days-custom");
+customDaysInput.addEventListener("input", () => {
+  // 仅保留数字，最多两位（1-30）
+  customDaysInput.value = customDaysInput.value.replace(/[^\d]/g, "").slice(0, 2);
+});
+function commitCustomDays() {
+  const raw = customDaysInput.value.trim();
+  if (!raw) {
+    // 未输入：保持当前设置，恢复占位范围提示
+    paintDays();
+    return;
+  }
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < MIN_DAYS || n > MAX_DAYS) {
+    customDaysInput.value = "";
+    paintDays();
+    safe(nt.ui.toast(t("天数须为 1-30 的整数", "Days must be an integer from 1 to 30")));
+    return;
+  }
+  persist({ ...current, trendDays: n });
+  paintDays();
+}
+customDaysInput.addEventListener("focus", () => {
+  // 点进自定义输入框时取消前面预设药丸的亮显，避免同时亮两个
+  for (const n of PRESET_DAYS) {
+    $<HTMLElement>(`.day-pill[data-days="${n}"]`).classList.remove("on");
+  }
+  $<HTMLElement>("#day-custom-pill").classList.add("editing");
+});
+customDaysInput.addEventListener("blur", () => {
+  $<HTMLElement>("#day-custom-pill").classList.remove("editing");
+  commitCustomDays();
+});
+customDaysInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    customDaysInput.blur();
+  }
 });
 
 // 关闭设置弹窗（右上角 × / 点外部 / Esc）时已经是最新设置，这里只在页面卸载前再确认一次

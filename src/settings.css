@@ -39,5 +39,101 @@ h2 {
   line-height: var(--nt-line-height);
   color: var(--nt-text-variant);
 }
-nt-row { min-height: 48px; }
+/* 开关条目：药丸效果 + 整个外轮廓描边 + 无行间分隔线。
+   不用本体 nt-row（它会自带分隔线且背景四角方不方圆不圆），改用普通行容器，
+   内部仍复用本体 nt-switch / nt-select 控件，颜色全部走主题变量。 */
+.setting-row {
+  min-height: 48px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--nt-outline-variant, var(--nt-outline));
+  border-radius: 999px;
+  background: var(--nt-surface-container, var(--nt-card));
+  padding: 4px calc(var(--nt-space, 12px) + 6px);
+}
+
+/* 趋势天数：4 个等宽小药丸（7 / 14 / 30 / 自定义 1-30），与主行外轮廓协调 */
+.days-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 240px;
+  max-width: 65%;
+  flex: none;
+}
+/* 用 body 前缀压过上方 body button 的清样式规则 */
+body .day-pill {
+  height: 32px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 4px;
+  border: 1px solid var(--nt-outline-variant, var(--nt-outline));
+  border-radius: 999px;
+  background: var(--nt-surface, var(--nt-card));
+  color: var(--nt-text);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 选中态仅用描边（内描边不撑大尺寸、背景与未选中一致），不再实心填充 */
+body .day-pill.on {
+  background: var(--nt-surface, var(--nt-card));
+  border-color: var(--nt-primary);
+  color: var(--nt-primary);
+  box-shadow: inset 0 0 0 1px var(--nt-primary);
+}
+/* 自定义输入药丸：编辑态同样只描边 */
+body .day-custom.editing,
+body .day-custom:focus-within {
+  background: var(--nt-surface, var(--nt-card));
+  border-color: var(--nt-primary);
+  color: var(--nt-primary);
+  box-shadow: inset 0 0 0 1px var(--nt-primary);
+}
+body .day-custom { overflow: hidden; outline: none; }
+.day-custom input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  outline: none !important;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 覆盖本体焦点样式与浏览器自动填充产生的浅色/浅紫异常背景；
+   不画不透明内阴影，避免与药丸底色不一致形成亮块 */
+.day-custom input:focus,
+.day-custom input:active,
+.day-custom input:-webkit-autofill,
+.day-custom input:-webkit-autofill:hover,
+.day-custom input:-webkit-autofill:focus,
+.day-custom input:-webkit-autofill:active {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  -webkit-box-shadow: none !important;
+  -webkit-text-fill-color: var(--nt-text) !important;
+  caret-color: var(--nt-primary);
+}
+.day-custom input::selection { background: var(--nt-primary); color: var(--nt-on-primary); }
+.day-custom input::placeholder { color: var(--nt-text-variant); }
+body .day-custom.editing input::placeholder { color: var(--nt-text-variant); }
+.day-custom .day-suffix { display: none; }
+body .day-custom.filled .day-suffix { display: inline; }
 

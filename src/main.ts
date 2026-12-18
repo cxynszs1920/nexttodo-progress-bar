@@ -11,6 +11,7 @@ import {
   manualPct,
   normalizeVisibility,
   removeManual,
+  reorderManual,
   rootFolder,
   safe,
   saveManual,
@@ -39,6 +40,10 @@ function isMobileLayout(): boolean {
 /* ---------------- 文案 ---------------- */
 function applyI18n(settings: Settings) {
   $("manual-title").textContent = t("事项", "Items");
+  $("manual-title").title = t(
+    "左划删除\n事项布局内空白处点击为保存并返回上一级\n事项布局外点击为不保存并退出所有层级",
+    "Swipe left to delete\nClick blank area inside the item layout to save and return to previous level\nClick outside the item layout to discard and exit all levels"
+  );
   // 手机端输入框宽度有限，占位文案只显示「添加」
   $<HTMLInputElement>("m-name").placeholder = isMobileLayout()
     ? t("添加", "Add")
@@ -771,11 +776,19 @@ let armedDeleteId: string | null = null;
 function disarmDelete(): boolean {
   if (!armedDeleteId) return false;
   armedDeleteId = null;
-  // 同步把“确认/删除”两行文字恢复为单行“删除”，避免移除 pending 后、refresh 重建前
-  // 两行 span 在 row 布局里挤成“确认删除”一闪而过
+  // 退出确认态统一走淡出/收拢过渡，动画结束后再移除按钮恢复满宽；
+  // 正在被手势驱动的 preview 由该手势自身收尾，不在此误删
   document.querySelectorAll<HTMLButtonElement>(".del.pending").forEach((b) => {
-    b.classList.remove("pending");
-    b.textContent = t("删除", "Delete");
+    const row = b.closest<HTMLElement>(".item.manual");
+    if (!row || row.classList.contains("swiping")) return;
+    row.classList.add("swiping", "settling");
+    row.style.setProperty("--swipe", "0");
+    window.setTimeout(() => {
+      if (armedDeleteId === b.dataset.itemId) return; // 期间又重新武装同一事项
+      b.remove();
+      row.classList.remove("swiping", "settling");
+      row.style.removeProperty("--swipe");
+    }, SWIPE_ANIM_MS);
   });
   return true;
 }
@@ -789,7 +802,392 @@ function closeInlineEdit() {
   closeTitleEditor();
 }
 
+/* ---------------- 统一鼠标/触屏手势层 ----------------
+   触屏不能只依赖 pointer*：长按或横划时浏览器会触发 pointercancel 抢走手势，
+   必须用非 passive 的 touchmove 才能可靠 preventDefault 并保持跟手。 */
+interface GesturePoint {
+  x: number;
+  y: number;
+  id: number;
+  kind: "pointer" | "touch";
+}
+interface GestureHandlers {
+  shouldStart?: (raw: Event) => boolean;
+  start: (p: GesturePoint, raw: Event) => void;
+  move: (p: GesturePoint, raw: Event) => void;
+  end: (p: GesturePoint, raw: Event) => void;
+  cancel: (raw: Event) => void;
+}
+const HAS_TOUCH_EVENTS = typeof TouchEvent !== "undefined";
+
+/** 绑定手势起点：鼠标/触控笔走 pointerdown，触屏走 touchstart */
+function bindGestureStart(target: HTMLElement, h: GestureHandlers) {
+  target.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" && HAS_TOUCH_EVENTS) return;
+    if (!e.isPrimary || e.button !== 0) return;
+    if (h.shouldStart && !h.shouldStart(e)) return;
+    h.start({ x: e.clientX, y: e.clientY, id: e.pointerId, kind: "pointer" }, e);
+  });
+  target.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1 || !e.changedTouches.length) return; // 仅单指手势
+      if (h.shouldStart && !h.shouldStart(e)) return;
+      const t = e.changedTouches[0];
+      h.start({ x: t.clientX, y: t.clientY, id: t.identifier, kind: "touch" }, e);
+    },
+    { passive: true }
+  );
+}
+
+/** 为一次已开始的手势挂 document 级跟踪，返回统一清理函数 */
+function listenGesture(p: GesturePoint, h: GestureHandlers): () => void {
+  if (p.kind === "pointer") {
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== p.id) return;
+      h.move({ x: ev.clientX, y: ev.clientY, id: p.id, kind: "pointer" }, ev);
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== p.id) return;
+      h.end({ x: ev.clientX, y: ev.clientY, id: p.id, kind: "pointer" }, ev);
+    };
+    const cancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== p.id) return;
+      h.cancel(ev);
+    };
+    document.addEventListener("pointermove", move, true);
+    document.addEventListener("pointerup", end, true);
+    document.addEventListener("pointercancel", cancel, true);
+    return () => {
+      document.removeEventListener("pointermove", move, true);
+      document.removeEventListener("pointerup", end, true);
+      document.removeEventListener("pointercancel", cancel, true);
+    };
+  }
+  const findTouch = (list: TouchList) => {
+    for (let i = 0; i < list.length; i++) if (list[i].identifier === p.id) return list[i];
+    return null;
+  };
+  const move = (ev: TouchEvent) => {
+    const t = findTouch(ev.touches) ?? findTouch(ev.changedTouches);
+    if (!t) return;
+    h.move({ x: t.clientX, y: t.clientY, id: p.id, kind: "touch" }, ev);
+  };
+  const end = (ev: TouchEvent) => {
+    const t = findTouch(ev.changedTouches);
+    if (!t) return;
+    h.end({ x: t.clientX, y: t.clientY, id: p.id, kind: "touch" }, ev);
+  };
+  const cancel = (ev: TouchEvent) => {
+    if (!findTouch(ev.changedTouches)) return;
+    h.cancel(ev);
+  };
+  // capture + passive:false：激活后 preventDefault 可阻止系统滚动抢占手势
+  document.addEventListener("touchmove", move, { capture: true, passive: false });
+  document.addEventListener("touchend", end, { capture: true, passive: true });
+  document.addEventListener("touchcancel", cancel, { capture: true, passive: true });
+  return () => {
+    document.removeEventListener("touchmove", move, true);
+    document.removeEventListener("touchend", end, true);
+    document.removeEventListener("touchcancel", cancel, true);
+  };
+}
+
 /** 事项标题行（普通显示，同时作为编辑面板的锚点） */
+/* ---------------- 长按拖动排序（仅普通界面，标题/图标区） ---------------- */
+const DRAG_HOLD_MS = 320; // 长按多久进入拖动
+let justDragged = false; // 本轮拖动刚发生，吞掉随后的 click，避免误开标题编辑
+
+interface DragSession {
+  row: HTMLElement; // 被拖动的事项行（拖动期只显示一条插入直线，不显示文字与控件）
+  list: HTMLElement; // #manual-list
+  handle: HTMLElement; // 触发长按的标题区（用于临时关闭 touch-action 并在结束后恢复）
+  pointerId: number;
+  startX: number;
+  startY: number;
+  holdTimer: number;
+  active: boolean;
+  cancelled: boolean; // 位移过大，判定为滚动/滑动，放弃本次长按
+  ghost: HTMLElement | null; // 跟手的标题药丸（仅图标+标题）
+  cleanup: () => void; // 统一移除 document 级监听
+}
+
+let drag: DragSession | null = null;
+let dragRefreshPending = false; // 拖动期间到来的重绘请求：延后到松手后统一处理，避免重建出重复行
+const DRAG_MOVE_TOLERANCE = 24; // 长按触发前允许的手指/鼠标位移（px），放宽避免抖动误取消
+
+/** 拖动时把唯一原行移到指针当前所在的目标位置（就近插入到上/下方） */
+function dragMoveTo(session: DragSession, clientY: number): boolean {
+  // 若原行已脱离文档（被意外重绘移除），绝不插回，立即终止拖动，避免产生第二份
+  if (!session.row.isConnected || !session.list.isConnected) return false;
+  const siblings = Array.from(session.list.querySelectorAll<HTMLElement>(".item.manual:not(.dragging)"));
+  let insertBefore: HTMLElement | null = null;
+  for (const sib of siblings) {
+    const r = sib.getBoundingClientRect();
+    if (clientY < r.top + r.height / 2) {
+      insertBefore = sib;
+      break;
+    }
+  }
+  if (insertBefore) session.list.insertBefore(session.row, insertBefore);
+  else session.list.append(session.row);
+  return true;
+}
+
+/** 结束拖动：清理药丸与高亮，按最终 DOM 顺序落盘 */
+function dragFinish(session: DragSession, commit: boolean) {
+  window.clearTimeout(session.holdTimer);
+  session.cleanup();
+  session.ghost?.remove();
+  session.ghost = null;
+  session.row.classList.remove("dragging");
+  document.body.classList.remove("drag-sorting");
+  if (drag === session) drag = null;
+  if (commit && session.active && session.row.isConnected) {
+    dragRefreshPending = false;
+    const ids = Array.from(session.list.querySelectorAll<HTMLElement>(".item.manual"))
+      .map((r) => r.dataset.id)
+      .filter((id): id is string => !!id);
+    justDragged = true;
+    window.setTimeout(() => (justDragged = false), 0);
+    safe(reorderManual(ids).then(() => refresh()));
+  } else if (dragRefreshPending) {
+    // 本次拖动未提交顺序，但期间有数据/设置变化，补一次重绘
+    dragRefreshPending = false;
+    safe(refresh());
+  }
+}
+
+function bindDragSort(titleWrap: HTMLElement, row: HTMLElement) {
+  // 触屏长按会产生系统右键菜单/文本选择弹窗，直接屏蔽以免打断手势
+  titleWrap.addEventListener("contextmenu", (e) => {
+    if (drag?.row === row) e.preventDefault();
+  });
+  bindGestureStart(titleWrap, {
+    shouldStart: () => !activeEdit && !activeCalendar && !iconPicker && !titleEditorPanel && !drag,
+    start: (p) => {
+      const list = $("manual-list");
+      if (!list) return;
+      // 保险：清掉上次异常中断可能残留的拖动药丸
+      document.querySelectorAll(".drag-ghost").forEach((g) => g.remove());
+      const session: DragSession = {
+        row,
+        list,
+        handle: titleWrap,
+        pointerId: p.id,
+        startX: p.x,
+        startY: p.y,
+        holdTimer: 0,
+        active: false,
+        cancelled: false,
+        ghost: null,
+        cleanup: () => {},
+      };
+
+      // 未激活时只做位移判定；激活后移动原行并让药丸跟随指针
+      const onMove = (pt: GesturePoint, ev: Event) => {
+        if (pt.id !== session.pointerId) return;
+        if (!session.active) {
+          const dx = pt.x - session.startX;
+          const dy = pt.y - session.startY;
+          if (!session.cancelled && dx * dx + dy * dy > DRAG_MOVE_TOLERANCE * DRAG_MOVE_TOLERANCE) {
+            // 判定为滚动/滑动：放弃长按并立刻清理，避免残留会话挡住后续左划
+            session.cancelled = true;
+            dragFinish(session, false);
+          }
+          return;
+        }
+        // 触屏激活后持续阻止系统滚动，避免 pointercancel/touchcancel 中断排序
+        if (ev.cancelable) ev.preventDefault();
+        if (session.ghost) {
+          session.ghost.style.left = `${pt.x}px`;
+          session.ghost.style.top = `${pt.y}px`;
+        }
+        if (!dragMoveTo(session, pt.y)) dragFinish(session, false);
+      };
+      const onEnd = (pt: GesturePoint) => {
+        if (pt.id !== session.pointerId) return;
+        dragFinish(session, true);
+      };
+      const onCancel = () => dragFinish(session, false);
+      session.cleanup = listenGesture(p, {
+        start: () => {},
+        move: onMove,
+        end: onEnd,
+        cancel: onCancel,
+      });
+      session.holdTimer = window.setTimeout(() => {
+        if (session.cancelled || !row.isConnected) return;
+        session.active = true;
+        row.classList.add("dragging");
+        document.body.classList.add("drag-sorting");
+        // 跟手药丸：只复刻标题区（图标 + 标题），不含按钮/进度条/历史记录
+        const ghost = document.createElement("div");
+        ghost.className = "drag-ghost";
+        for (const child of Array.from(titleWrap.childNodes)) {
+          ghost.append(child.cloneNode(true));
+        }
+        document.body.append(ghost);
+        session.ghost = ghost;
+        ghost.style.left = `${session.startX}px`;
+        ghost.style.top = `${session.startY}px`;
+      }, DRAG_HOLD_MS);
+      drag = session;
+    },
+    move: () => {},
+    end: () => {},
+    cancel: () => {},
+  });
+}
+
+/* ---------------- 左划唤出二次删除确认（仅普通状态） ---------------- */
+const SWIPE_DECIDE_MIN = 12; // 横向手势判定阈值；超过后才挂预览，进度从 0 起连续增长，避免突现
+const SWIPE_DELETE_MIN = 36; // 左划达到该距离才提交确认态
+const SWIPE_ANIM_MS = 190; // 与 CSS transition 对齐，动画结束后再重建 DOM
+let swipeSeq = 0; // 手势序号：快速连续左划时，旧手势的延时回调全部失效
+function createConfirmDeleteBtn(item: ManualItem): HTMLButtonElement {
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "del pending";
+  del.dataset.itemId = item.id;
+  del.setAttribute("aria-label", t("确认删除", "Confirm delete"));
+  const yes = document.createElement("span");
+  yes.className = "del-word";
+  yes.textContent = t("确认", "Confirm");
+  const no = document.createElement("span");
+  no.className = "del-word";
+  no.textContent = t("删除", "Delete");
+  del.append(yes, no);
+  del.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (armedDeleteId !== item.id) return;
+    armedDeleteId = null;
+    safe(removeManual(item.id).then(() => refresh()));
+  });
+  return del;
+}
+
+function bindSwipeDelete(row: HTMLElement, item: ManualItem) {
+  bindGestureStart(row, {
+    shouldStart: (raw) => {
+      // 只能在普通界面触发：编辑态/浮层/长按拖动中不启用
+      if (activeEdit || activeCalendar || iconPicker || titleEditorPanel || drag?.active) return false;
+      const target = raw.target as HTMLElement | null;
+      // 输入框、按钮、右侧操作列、记录 chip 等交互控件不发起左划，避免影响输入与点击
+      return !target?.closest("input, button, .manual-side, .history-chip");
+    },
+    start: (p) => {
+      const startX = p.x;
+      const startY = p.y;
+      const isArmed = armedDeleteId === item.id;
+      const seq = ++swipeSeq; // 新一轮手势：作废旧手势的延时收尾
+      let decided: "none" | "swipe" | "scroll" = "none";
+      let preview: HTMLButtonElement | null = null;
+      // 仅在确认进入横向左划时才挂过渡按钮：普通单击/竖滑/长按拖动完全不触碰布局
+      const ensurePreview = () => {
+        preview = row.querySelector<HTMLButtonElement>(":scope > .del.pending");
+        if (!preview) {
+          preview = createConfirmDeleteBtn(item);
+          row.append(preview);
+        }
+        row.classList.remove("settling");
+        row.classList.add("swiping");
+        row.style.setProperty("--swipe", isArmed ? "1" : "0");
+        swallowClick = true; // 左划期间阻止全局 pointerup 解除其他事项的确认态
+      };
+      const settlePreview = (target: number, keepBtn: boolean) => {
+        row.classList.add("settling");
+        row.style.setProperty("--swipe", String(target));
+        window.setTimeout(() => {
+          row.classList.remove("swiping", "settling");
+          row.style.removeProperty("--swipe");
+          if (!keepBtn) preview?.remove();
+        }, SWIPE_ANIM_MS);
+      };
+      const swipeProgress = (dx: number) => {
+        const span = SWIPE_DELETE_MIN - SWIPE_DECIDE_MIN;
+        return isArmed
+          ? Math.max(0, Math.min(1, 1 - (dx - SWIPE_DECIDE_MIN) / span))
+          : Math.max(0, Math.min(1, (-dx - SWIPE_DECIDE_MIN) / span));
+      };
+      let cleanup = () => {};
+      const onMove = (pt: GesturePoint, ev: Event) => {
+        if (pt.id !== p.id) return;
+        // 长按拖动已激活：尚未进入左划时直接退出，绝不闪出确认按钮
+        if (decided === "none" && drag?.active) {
+          cleanup();
+          return;
+        }
+        const dx = pt.x - startX;
+        const dy = pt.y - startY;
+        if (decided === "none") {
+          if (Math.abs(dx) < SWIPE_DECIDE_MIN && Math.abs(dy) < SWIPE_DECIDE_MIN) return;
+          decided = Math.abs(dx) > Math.abs(dy) * 1.2 ? "swipe" : "scroll";
+          if (decided === "scroll") {
+            cleanup();
+            return;
+          }
+          ensurePreview();
+        }
+        if (decided === "swipe" && drag?.active) {
+          // 长按拖动已激活，放弃左划并平滑收尾
+          decided = "scroll";
+          cleanup();
+          settlePreview(isArmed ? 1 : 0, isArmed);
+          return;
+        }
+        if (decided === "swipe") {
+          // 触屏阻止页面横向手势抢走本次滑动
+          if (ev.cancelable) ev.preventDefault();
+          row.style.setProperty("--swipe", String(swipeProgress(dx)));
+        }
+      };
+      const onEnd = (pt: GesturePoint) => {
+        if (pt.id !== p.id) return;
+        const dx = pt.x - startX;
+        const dy = pt.y - startY;
+        cleanup();
+        if (decided !== "swipe") return; // 单击或竖滑：不做任何动画与状态改动
+        const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+        const commitLeft = dx <= -SWIPE_DELETE_MIN && horizontal && !isArmed;
+        const commitRight = dx >= SWIPE_DELETE_MIN && horizontal && isArmed;
+        const target = commitLeft ? 1 : commitRight ? 0 : isArmed ? 1 : 0;
+        swallowClick = true; // 吞掉松手后的 click，避免误触发标题编辑
+        if (commitLeft) armDeleteNow(item.id);
+        else if (commitRight) armedDeleteId = null;
+        settlePreview(target, !commitRight && (isArmed || commitLeft));
+        if (commitLeft || commitRight) {
+          window.setTimeout(() => {
+            if (seq !== swipeSeq) return; // 已被后续手势接管，绝不回写旧状态
+            safe(refresh()); // 动画终态与正式态一致，重建不留跳变
+          }, SWIPE_ANIM_MS);
+        }
+      };
+      const onCancel = () => {
+        cleanup();
+        if (decided === "swipe") settlePreview(isArmed ? 1 : 0, isArmed);
+      };
+      cleanup = listenGesture(p, {
+        start: () => {},
+        move: onMove,
+        end: onEnd,
+        cancel: onCancel,
+      });
+    },
+    move: () => {},
+    end: () => {},
+    cancel: () => {},
+  });
+}
+
+/** 同步锁定唯一的确认删除事项：快速连续左划时，旧的确认态立即取消，绝不会同时出现两个 */
+function armDeleteNow(id: string) {
+  if (armedDeleteId === id) return;
+  if (armedDeleteId) disarmDelete();
+  armedDeleteId = id;
+  swallowClick = true;
+}
+
 function titleWrapEl(item: ManualItem): HTMLElement {
   const titleWrap = document.createElement("span");
   titleWrap.className = "item-title manual-title";
@@ -798,9 +1196,10 @@ function titleWrapEl(item: ManualItem): HTMLElement {
   title.className = "item-name";
   title.textContent = item.name;
   titleWrap.append(title);
-  titleWrap.title = t("点击修改标题和图标", "Click to edit title and icon");
+  titleWrap.title = t("点击修改标题和图标 · 长按拖动排序", "Click to edit · long-press to reorder");
   titleWrap.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (justDragged) return; // 刚完成拖动，吞掉这次 click
     closeCalendar();
     closeIconPicker();
     activeEdit = { id: item.id, kind: "title" };
@@ -1374,6 +1773,7 @@ function manualItemEl(item: ManualItem): HTMLElement {
 
   // 标题行始终普通显示，作为悬浮编辑面板的锚点；不再有行内编辑框与图标按钮
   const titleWrap = titleWrapEl(item);
+  bindDragSort(titleWrap, row);
   head.append(titleWrap);
   if (editing?.kind === "title") {
     commitActive = (reason) => {
@@ -1447,7 +1847,11 @@ function manualItemEl(item: ManualItem): HTMLElement {
     value.type = "button";
     value.className = "item-value manual-value";
     value.title = t("点击修改总量", "Click to edit total");
-    value.append(`${item.done}/${item.total} · `);
+    value.append(`${item.done}/${item.total}`);
+    const sep = document.createElement("span");
+    sep.className = "val-sep";
+    sep.textContent = "·";
+    value.append(sep);
     const pctEl = document.createElement("span");
     pctEl.className = "pct strong";
     pctEl.textContent = `${pctLabel(item.done, item.total)}%`;
@@ -1546,45 +1950,31 @@ function manualItemEl(item: ManualItem): HTMLElement {
   inc.append(incInput, incBtn);
   side.append(inc);
 
-  const del = document.createElement("button");
-  del.type = "button";
-  del.className = "del" + (armedDeleteId === item.id ? " pending" : "");
-  del.setAttribute("aria-label", t("删除", "Delete"));
-  const paintDel = () => {
-    del.replaceChildren();
-    if (armedDeleteId === item.id) {
-      // 首次点删除：按钮自身变红框，文字改为两行“确认/删除”充当删除提示，布局完全不变
-      const yes = document.createElement("span");
-      yes.className = "del-word";
-      yes.textContent = t("确认", "Confirm");
-      const no = document.createElement("span");
-      no.className = "del-word";
-      no.textContent = t("删除", "Delete");
-      del.append(yes, no);
-    } else {
-      del.textContent = t("删除", "Delete");
-    }
-  };
-  paintDel();
-  del.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (armedDeleteId === item.id) {
-      armedDeleteId = null;
-      safe(removeManual(item.id).then(() => refresh()));
-      return;
-    }
-    disarmDelete();
-    armedDeleteId = item.id;
-    // 重绘：增量记录照常显示，仅删除按钮切换为“确认/删除”提示态
-    safe(refresh());
-  });
-
-  row.append(left, side, del);
+  // 普通状态不显示删除按钮，腾出的宽度全部并入进度条；
+  // 左划后才在右侧显示红框「确认/删除」二次确认按钮，进度条相应缩短
+  if (armedDeleteId === item.id) {
+    row.append(left, side, createConfirmDeleteBtn(item));
+  } else {
+    row.append(left, side);
+  }
+  bindSwipeDelete(row, item);
   return row;
 }
 
 function drawManual(items: ManualItem[], settings: Settings) {
   const list = $("manual-list");
+  // 后台 nt.on("data")/nt.on("context") 可能随时触发 refresh 重建列表；
+  // 若正在增量输入框输入，记下焦点、内容与光标位置，重建后原样还原，避免偶发失焦
+  const focused = document.activeElement;
+  const incFocus =
+    focused instanceof HTMLInputElement && focused.classList.contains("inc-input")
+      ? (() => {
+          const row = focused.closest<HTMLElement>(".item.manual");
+          return row?.dataset.id
+            ? { id: row.dataset.id, value: focused.value, start: focused.selectionStart, end: focused.selectionEnd }
+            : null;
+        })()
+      : null;
   list.replaceChildren();
   if (activeEdit && !items.some((i) => i.id === activeEdit!.id)) closeInlineEdit();
 
@@ -1592,17 +1982,26 @@ function drawManual(items: ManualItem[], settings: Settings) {
   const visible = settings.showCompleted ? items : items.filter((i) => i.done < i.total);
   $("manual-count").textContent = t(`共 ${items.length} 个`, `${items.length} total`);
 
-  if (!visible.length) {
-    const empty = document.createElement("div");
-    empty.className = "empty-note";
-    empty.textContent = items.length
-      ? t("全部已完成", "All completed")
-      : t("还没有手动事项，在下面添加", "No custom items yet — add one below");
-    list.append(empty);
-    return;
-  }
+  // 没有任何可见事项时，连整个列表卡片（背景 + 留白 + 边框）一起隐藏，
+  // 而不是只删掉提示文字留一个空壳
+  $("manual-card").hidden = visible.length === 0;
+  if (!visible.length) return;
 
   for (const item of visible) list.append(manualItemEl(item));
+  if (incFocus) {
+    const row = Array.from(list.querySelectorAll<HTMLElement>(".item.manual")).find(
+      (r) => r.dataset.id === incFocus.id
+    );
+    const input = row?.querySelector<HTMLInputElement>(":scope .manual-side .inc-input");
+    if (input) {
+      input.value = incFocus.value;
+      input.focus({ preventScroll: true });
+      if (incFocus.start !== null && incFocus.end !== null) {
+        input.setSelectionRange(incFocus.start, incFocus.end);
+      }
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
   scheduleHistoryTrim();
 }
 
@@ -1861,6 +2260,12 @@ let refreshSeq = 0;
 let viewVis: Record<string, boolean> = {};
 
 async function refresh() {
+  // 从按下（drag 建立）起就暂停重建列表，不留「按下→长按激活」的时间窗：
+  // 否则重绘会生成完整新行，而旧行被插回后会出现两份同一事项。松手后统一补刷。
+  if (drag) {
+    dragRefreshPending = true;
+    return;
+  }
   const seq = ++refreshSeq;
   const [settings, data, manual] = await Promise.all([
     loadSettings(),
@@ -2128,12 +2533,12 @@ document.addEventListener(
 
     // 无编辑态：关闭残留浮层 / 解除删除二次确认
     if (iconPicker) closeIconPicker();
-    if (armedDeleteId) {
+    // 正在左划时不要解除原有确认态：由该手势松手时统一切换为唯一确认项
+    if (armedDeleteId && !swallowClick) {
       const delBtn = target?.closest(".del");
       const itemEl = target?.closest(".item") as HTMLElement | null;
-      if (!(delBtn && itemEl?.dataset.id === armedDeleteId) && disarmDelete()) {
-        safe(refresh());
-      }
+      // disarmDelete 内部已走完整淡出/收拢过渡，不再立刻 refresh 打断动画
+      if (!(delBtn && itemEl?.dataset.id === armedDeleteId)) disarmDelete();
     }
   },
   true
